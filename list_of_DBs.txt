@@ -1,0 +1,2 @@
+# One database per line: dc-type-db-name
+lab-dev-db-demo

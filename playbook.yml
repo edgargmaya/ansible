@@ -1,0 +1,27 @@
+---
+- name: Apply prepared NFS volume migrations
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    databases: >-
+      {{
+        lookup('file', playbook_dir + '/list_of_DBs.txt').splitlines()
+        | map('trim')
+        | reject('equalto', '')
+        | reject('match', '^#')
+        | list
+      }}
+  tasks:
+    - name: No databases listed
+      ansible.builtin.debug:
+        msg: "list_of_DBs.txt has no databases. Nothing to review."
+      when: databases | length == 0
+
+    - name: Review and apply each database
+      ansible.builtin.include_tasks: tasks/apply_one.yml
+      loop: "{{ databases }}"
+      loop_control:
+        loop_var: database_name
+        label: "{{ database_name }}"
+      when: databases | length > 0

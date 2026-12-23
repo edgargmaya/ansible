@@ -1,0 +1,6 @@
+node_modules/
+messages.txt
+pods_to_be_migrated.txt
+no_files_found.txt
+*.retry
+.ansible/

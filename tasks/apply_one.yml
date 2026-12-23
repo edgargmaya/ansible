@@ -1,0 +1,88 @@
+---
+- name: "Space before {{ database_name }}"
+  ansible.builtin.debug:
+    msg: |
+
+
+      --------------------------------------------------------------------------------
+      {{ database_name }}
+      --------------------------------------------------------------------------------
+
+      The review below is the only place to read the diff, the sessions, and any WARNING.
+      Type yes at the prompt only after that review is understood.
+
+- name: "Review {{ database_name }}"
+  ansible.builtin.shell: |
+    set -o pipefail
+    log="$(mktemp)"
+    pnpm run apply -- --review --database {{ database_name | quote }} >"$log" 2>&1
+    rc=$?
+    if cat "$log" >/dev/tty 2>/dev/null; then
+      printed=yes
+    else
+      cat "$log"
+      printed=no
+    fi
+    rm -f "$log"
+    printf 'printed_live=%s\n' "$printed"
+    exit "$rc"
+  args:
+    chdir: "{{ playbook_dir }}"
+    executable: /bin/bash
+  register: review
+  changed_when: false
+  failed_when: review.rc not in [0, 3]
+
+- name: "Show review of {{ database_name }}"
+  ansible.builtin.debug:
+    msg: "{{ review.stdout | regex_replace('printed_live=(yes|no)\\n?$', '') }}"
+  when: "'printed_live=no' in (review.stdout | default(''))"
+
+- name: "Apply {{ database_name }}?"
+  ansible.builtin.pause:
+    prompt: |
+
+
+      {{ database_name }}
+
+      Read the review above. If it contains WARNING, especially an image line, do not continue until that line is explained.
+      Type yes to apply this database. Any other answer leaves it unchanged.
+  register: decision
+  when: review.rc == 0
+
+- name: "Apply {{ database_name }}"
+  ansible.builtin.shell: |
+    set -o pipefail
+    log="$(mktemp)"
+    pnpm run apply -- --confirm --database {{ database_name | quote }} >"$log" 2>&1
+    rc=$?
+    if cat "$log" >/dev/tty 2>/dev/null; then
+      printed=yes
+    else
+      cat "$log"
+      printed=no
+    fi
+    rm -f "$log"
+    printf 'printed_live=%s\n' "$printed"
+    exit "$rc"
+  args:
+    chdir: "{{ playbook_dir }}"
+    executable: /bin/bash
+  register: applied
+  when:
+    - review.rc == 0
+    - ((decision | default({})).user_input | default('') | trim | lower) == 'yes'
+
+- name: "Show apply result of {{ database_name }}"
+  ansible.builtin.debug:
+    msg: "{{ applied.stdout | regex_replace('printed_live=(yes|no)\\n?$', '') }}"
+  when:
+    - applied is not skipped
+    - "'printed_live=no' in (applied.stdout | default(''))"
+
+- name: "Skip {{ database_name }}"
+  ansible.builtin.debug:
+    msg: "{{ database_name }} was left unchanged."
+  when: >-
+    review.rc != 0 or
+    ((decision | default({})).user_input | default('') | trim | lower) != 'yes'
